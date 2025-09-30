@@ -76,6 +76,14 @@ public:
         }
     }
 
+    #ifdef INTERVAL_MAP_DEBUG
+    std::vector<std::pair<K,V>> debug_boundaries() const {
+        std::vector<std::pair<K,V>> out;
+        out.reserve(m_map.size());
+        for (auto const& p : m_map) out.emplace_back(p.first, p.second);
+        return out;
+    }
+    #endif
 
     // look-up of the value associated with key
     V const& operator[](K const& key) const {
