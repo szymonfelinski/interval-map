@@ -1,8 +1,7 @@
-project('src', 'cpp',
+project('interval-map', 'cpp',
   version : '0.1',
-  default_options : ['warning_level=3', 'cpp_std=c++14'])
+  default_options : ['warning_level=3', 'cpp_std=c++23'])
 
-executable('src',
+executable('interval-map',
            'main.cpp',
-           'interval_map.cpp',
            install : true)

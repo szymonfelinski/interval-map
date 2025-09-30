@@ -1,7 +1,7 @@
 #include <iostream>
 #include <cassert>
 #include <string>
-#include "../include/interval_map.hpp"
+#include "interval_map.hpp"
 
 void test_basic_functionality() {
     std::cout << "Running basic functionality tests..." << std::endl;
@@ -31,10 +31,10 @@ void test_overlapping_intervals() {
     std::cout << "Running overlapping intervals tests..." << std::endl;
     
     interval_map<int, std::string> map("default");
-    
-    map.assign(1, 5, "first");
-    map.assign(3, 7, "second");
-    
+
+    map.assign(1, 5, std::string("first"));
+    map.assign(3, 7, std::string("second"));
+
     assert(map[0] == "default");
     assert(map[1] == "first");
     assert(map[2] == "first");
