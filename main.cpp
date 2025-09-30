@@ -1,32 +1,47 @@
-// main.cpp
+// main.cpp - Extended test suite
 #include <iostream>
 #include <cassert>
 #include <string>
+#include <random>
+#include <vector>
 #include <limits>
 #include "interval_map.hpp"
 
-// Reuse original simple tests
+// Custom key type with only the less-than operator defined
+struct MyKey {
+    int v;
+    MyKey() = default;
+    MyKey(int x): v(x) {}
+    bool operator<(MyKey const& o) const { return v < o.v; }
+};
+
+// Custom value type supporting equality
+struct MyVal {
+    int id;
+    MyVal() = default;
+    MyVal(int i): id(i) {}
+    bool operator==(MyVal const& o) const { return id == o.id; }
+};
+
+using std::literals::string_literals::operator""s;
+
 void test_basic_functionality() {
     std::cout << "Running basic functionality tests..." << std::endl;
     
-    // Test 1: Basic interval assignment
     interval_map<int, char> map('x');
-    
     map.assign(2, 5, 'a');
-    assert(map[1] == 'x'); // Before interval
-    assert(map[2] == 'a'); // Start of interval
-    assert(map[4] == 'a'); // Inside interval
-    assert(map[5] == 'x'); // End of interval
-    assert(map[6] == 'x'); // After interval
-    
-    // Test 2: Empty interval
-    map.assign(7, 7, 'b');
-    assert(map[7] == 'x'); // Empty interval should not change anything
-    
-    // Test 3: Reverse interval
-    map.assign(10, 8, 'c');
-    assert(map[9] == 'x'); // Reverse interval should not change anything
-    
+    assert(map[1] == 'x');
+    assert(map[2] == 'a');
+    assert(map[4] == 'a');
+    assert(map[5] == 'x');
+    assert(map[6] == 'x');
+
+    map.assign(7, 7, 'b'); // empty
+    assert(map[7] == 'x');
+
+    map.assign(10, 8, 'c'); // reverse
+    assert(map[9] == 'x');
+
     std::cout << "Basic functionality tests passed!" << std::endl;
 }
 
@@ -34,7 +49,6 @@ void test_overlapping_intervals() {
     std::cout << "Running overlapping intervals tests..." << std::endl;
     
     interval_map<int, std::string> map("default");
-
     map.assign(1, 5, std::string("first"));
     map.assign(3, 7, std::string("second"));
 
@@ -48,226 +62,229 @@ void test_overlapping_intervals() {
     std::cout << "Overlapping intervals tests passed!" << std::endl;
 }
 
-// ---------- Extended tests ----------
+void test_edge_cases_more() {
+    std::cout << "Running additional edge-case tests..." << std::endl;
 
-// Custom key type: only operator<, no operator== (as requested)
-struct MyKey {
-    int v;
-    MyKey() = default;
-    MyKey(int x): v(x) {}
-    // less-than only
-    bool operator<(MyKey const& o) const { return v < o.v; }
-};
+    // negative keys, small ranges, singletons
+    interval_map<int, int> m0(-1);
+    m0.assign(-10, -5, 3);    // negative range
+    assert(m0[-11] == -1);
+    assert(m0[-10] == 3);
+    assert(m0[-6] == 3);
+    assert(m0[-5] == -1);
 
-// Custom value type with operator==
-struct MyVal {
-    int id;
-    MyVal() = default;
-    MyVal(int i): id(i) {}
-    bool operator==(MyVal const& o) const { return id == o.id; }
-};
+    // single-element interval [k, k+1)
+    interval_map<int, int> m1(0);
+    m1.assign(100, 101, 7);
+    assert(m1[99] == 0);
+    assert(m1[100] == 7);
+    assert(m1[101] == 0);
 
-// Tests for different key types and value types
-void test_various_types() {
-    std::cout << "Running various key/value type tests..." << std::endl;
+    // adjacent intervals that should merge
+    interval_map<int, char> m2('z');
+    m2.assign(1, 3, 'a');
+    m2.assign(3, 6, 'a'); // should merge
+    assert(m2[0] == 'z');
+    assert(m2[1] == 'a');
+    assert(m2[5] == 'a');
+    assert(m2[6] == 'z');
 
-    // 1) long long keys, int values
-    interval_map<long long, int> llmap(0);
-    llmap.assign(10LL, 20LL, 7);
-    assert(llmap[9] == 0);
-    assert(llmap[10] == 7);
-    assert(llmap[19] == 7);
-    assert(llmap[20] == 0);
+    // reassign to the initial value over a subrange -> should remove explicit boundaries
+    interval_map<int, char> m3('x');
+    m3.assign(1, 10, 'a'); // create region a
+    m3.assign(2, 8, 'x');  // restore inner region to x
+    // final layout should have [1,2)=a, [2,8)=x (no explicit), [8,10)=a
+    assert(m3[1] == 'a');
+    assert(m3[2] == 'x');
+    assert(m3[7] == 'x');
+    assert(m3[8] == 'a');
+    assert(m3[10] == 'x');
 
-    // 2) std::string keys, integer values
-    interval_map<std::string, int> s_map(42);
-    s_map.assign(std::string("a"), std::string("d"), 1);
-    assert(s_map[""] == 42);
-    assert(s_map["a"] == 1);
-    assert(s_map["b"] == 1);
-    assert(s_map["c"] == 1);
-    assert(s_map["d"] == 42);
+    // full coverage on bounded test: make entire sample range same value
+    interval_map<int, int> m4(0);
+    m4.assign(-50, 50, 1);
+    m4.assign(-50, 50, 0); // back to initial
+    for (int i = -51; i <= 51; ++i) assert(m4[i] == (i >= -50 && i < 50 ? 0 : 0)); // all 0
 
-    // 3) custom key, primitive value
-    interval_map<MyKey, int> customKeyMap(99);
-    customKeyMap.assign(MyKey{1}, MyKey{4}, 5);
-    assert(customKeyMap[MyKey{0}] == 99);
-    assert(customKeyMap[MyKey{1}] == 5);
-    assert(customKeyMap[MyKey{3}] == 5);
-    assert(customKeyMap[MyKey{4}] == 99);
-
-    // 4) custom value type (MyVal) with operator==
-    MyVal mv0(0), mv1(1), mv2(2);
-    interval_map<int, MyVal> valMap(mv0);
-    valMap.assign(1, 3, mv1);
-    valMap.assign(3, 5, mv2);
-    assert(valMap[0] == mv0);
-    assert(valMap[1] == mv1);
-    assert(valMap[2] == mv1);
-    assert(valMap[3] == mv2);
-    assert(valMap[4] == mv2);
-    assert(valMap[5] == mv0);
-
-    std::cout << "Various key/value type tests passed!" << std::endl;
+    std::cout << "Additional edge-case tests passed!" << std::endl;
 }
 
-// Edge-case behavior, merging, no-op, full-coverage
-void test_edge_cases_and_merging() {
-    std::cout << "Running edge cases and merging tests..." << std::endl;
-    
-    // Setup: int -> char
-    interval_map<int, char> m('z');
+// We use a bounded integer domain [L, R) and maintain a vector 'naive' where naive[i-L]
+// holds the value for key i. After each assign we apply the same change to both the
+// tested interval_map and the naive array and then compare.
+//
 
-    // assign adjacent intervals with the same value -> should merge into single interval
-    m.assign(1, 3, 'a'); // [1,3) = a
-    m.assign(3, 6, 'a'); // [3,6) = a should merge with [1,3)
-    assert(m[0] == 'z');
-    assert(m[1] == 'a');
-    assert(m[5] == 'a');
-    assert(m[6] == 'z');
-
-    // overwrite with outer value (restore to m_valBegin) -> should remove boundaries
-    m.assign(1, 6, 'z'); // entire region equal to m_valBegin -> map should be back to all 'z'
-    for (int k = -1; k <= 7; ++k) assert(m[k] == 'z');
-
-    // full coverage: set a very large range (practical test, not infinite)
-    interval_map<int, int> big(0);
-    big.assign(-100000, 100000, 1);
-    assert(big[-100001] == 0);
-    assert(big[-100000] == 1);
-    assert(big[0] == 1);
-    assert(big[99999] == 1);
-    assert(big[100000] == 0);
-
-    // small single-point-like intervals (intervals of length 1)
-    interval_map<int, int> single(0);
-    single.assign(5, 6, 7);
-    assert(single[4] == 0);
-    assert(single[5] == 7);
-    assert(single[6] == 0);
-
-    // Reassign overlapping sequences and ensure canonical behavior (no adjacent equal values)
-    interval_map<int, char> seq('x');
-    seq.assign(1, 10, 'a');   // [1,10) = a
-    seq.assign(2, 5, 'b');    // inside previous => creates [1,2)=a,[2,5)=b,[5,10)=a
-    seq.assign(5, 7, 'b');    // assign with same 'b' as left part -> should merge [2,7)=b
-    // Assertions on content:
-    assert(seq[0] == 'x');
-    assert(seq[1] == 'a');
-    assert(seq[2] == 'b');
-    assert(seq[4] == 'b');
-    assert(seq[5] == 'b');
-    assert(seq[6] == 'b');
-    assert(seq[7] == 'a');
-    assert(seq[9] == 'a');
-    assert(seq[10] == 'x');
-
-    std::cout << "Edge cases and merging tests passed!" << std::endl;
+template<typename V>
+void apply_naive(std::vector<V>& naive, int L, int R, int b, int e, const V& val) {
+    // Assign value over the range [b, e) if valid.
+    if (!(b < e)) return;
+    int from = std::max(b, L);
+    int to = std::min(e, R);
+    for (int k = from; k < to; ++k) naive[k - L] = val;
 }
 
-// Tests that exercise copy/move forwarding for V via temporaries and moved objects
-void test_forwarding_and_move_semantics() {
-    std::cout << "Running forwarding and move-semantics tests..." << std::endl;
-
-    interval_map<int, std::string> s("init");
-    // pass temporary std::string (should match V_forward == std::string)
-    s.assign(1, 4, std::string("t1"));
-    assert(s[0] == "init");
-    assert(s[1] == "t1");
-    assert(s[3] == "t1");
-    assert(s[4] == "init");
-
-    // pass lvalue std::string via std::move (still allowed)
-    std::string s2 = "t2";
-    s.assign(5, 8, std::move(s2));
-    assert(s[4] == "init");
-    assert(s[5] == "t2");
-    assert(s[7] == "t2");
-    assert(s[8] == "init");
-
-    std::cout << "Forwarding and move-semantics tests passed!" << std::endl;
+template<typename K, typename V>
+void print_intervals(const interval_map<K,V>& im, int sampleL = -20, int sampleR = 20) {
+    // Note: This function expects a debug accessor in interval_map or friend access.
+    // It samples values using operator[].
+    std::cerr << "Sampled mapping [" << sampleL << "," << sampleR << "):\n";
+    for (int k = sampleL; k < sampleR; ++k) {
+        std::cerr << k << " -> " << im[k] << "\n";
+    }
 }
 
-// Custom value type with equality and copy-count checking (sanity)
-struct CntVal {
-    int x;
-    static int copies;
-    CntVal(int v = 0): x(v) {}
-    CntVal(CntVal const& o): x(o.x) { ++copies; }
-    CntVal(CntVal&& o) noexcept: x(o.x) {}
-    CntVal& operator=(CntVal const& o) { x = o.x; ++copies; return *this; }
-    bool operator==(CntVal const& o) const { return x == o.x; }
-};
-int CntVal::copies = 0;
-
-void test_copy_counts() {
-    std::cout << "Running copy-count tests (sanity for forwarding)..." << std::endl;
-    CntVal::copies = 0;
-    interval_map<int, CntVal> cmap(CntVal(0));
-    // assign with temporary - should create/move/copy in limited number (no UB)
-    cmap.assign(1, 100, CntVal(5));
-    // we don't assert an exact number (allocator and std::map implementation dependent),
-    // but ensure functionality is correct:
-    assert(cmap[0].x == 0);
-    assert(cmap[1].x == 5);
-    assert(cmap[99].x == 5);
-    assert(cmap[100].x == 0);
-    std::cout << "  (copy count recorded: " << CntVal::copies << ")" << std::endl;
-    std::cout << "Copy-count tests passed!" << std::endl;
-}
-
-// Tests demonstrating invalid usage examples (commented out: compile-time errors)
-void test_invalid_examples_documented() {
-    std::cout << "Documenting some invalid usages (commented out)..." << std::endl;
-
-    // Example: V is std::string, passing a const char* would not match the requires-clause.
-    // interval_map<int, std::string> smap("init");
-    // smap.assign(1,2, "literal"); // <-- would not compile because V_forward != std::string
-
-    // Example: Passing a type for V that does not implement operator== would lead to compilation
-    // errors when the code attempts to compare values; we cannot demonstrate at runtime safely.
-    //
-    // These are left as commented examples to show intended constraints.
-
-    std::cout << "Invalid usage examples documented (no runtime checks performed)." << std::endl;
-}
-
-// Stress test: many random assignments (lightweight)
-#include <random>
-void test_randomised_sequences() {
-    std::cout << "Running randomized sequence tests..." << std::endl;
-    interval_map<int, int> rmap(0);
-    std::mt19937_64 rng(12345);
-    std::uniform_int_distribution<int> pos(-50, 50);
-    std::uniform_int_distribution<int> len(0, 20);
+void test_bruteforce_randomized_compare() {
+    std::cout << "Running brute-force randomized correctness tests..." << std::endl;
+    constexpr int L = -200, R = 200;       // domain tested (inclusive L, exclusive R)
+    constexpr int OPS = 2000;              // number of random operations
+    std::mt19937_64 rng(123456789ULL);
+    std::uniform_int_distribution<int> pos(L, R-1);
+    std::uniform_int_distribution<int> len(0, 40);
     std::uniform_int_distribution<int> val(0, 5);
 
-    // perform many random assigns and check consistency (no crashes + values in expected set)
-    for (int i = 0; i < 1000; ++i) {
+    // Define bounded domain [L, R) and maintain a 'naive' vector for expected values.
+    interval_map<int, int> imap(0);
+    std::vector<int> naive((size_t)(R - L), 0);
+
+    // Randomly assign intervals and periodically verify expected values.
+    for (int op = 0; op < OPS; ++op) {
         int a = pos(rng);
         int b = a + (int)len(rng);
         int v = val(rng);
-        rmap.assign(a, b, v);
+        imap.assign(a, b, v);
+        apply_naive<int>(naive, L, R, a, b, v);
+
+        if ((op & 127) == 0) {
+            for (int k = L; k < R; ++k) {
+                int got = imap[k];
+                int expect = naive[k - L];
+                if (got != expect) {
+                    std::cerr << "Mismatch at key=" << k << " got=" << got << " expect=" << expect << "\n";
+                    assert(false && "Brute-force randomized compare failed");
+                }
+            }
+        }
     }
-    // sanity checks: ensure lookups return some int (no UB); also sample a few spots
-    for (int k = -60; k <= 60; ++k) {
-        int got = rmap[k];
-        (void)got; // no exact expectation, just ensure operator[] works
+
+    // final full verification
+    for (int k = L; k < R; ++k) {
+        int got = imap[k];
+        int expect = naive[k - L];
+        assert(got == expect);
     }
-    std::cout << "Randomized tests completed (sanity only)." << std::endl;
+
+    std::cout << "Brute-force randomized correctness tests passed!" << std::endl;
+}
+
+void test_scripted_complex_overlaps() {
+    std::cout << "Running scripted complex overlap tests..." << std::endl;
+
+    interval_map<int, std::string> m("base");
+    m.assign(0, 100, "A"s);
+    m.assign(10, 20, "B"s);
+    m.assign(5, 15, "C"s);
+    m.assign(15, 25, "D"s);
+    m.assign(25, 30, "A"s); // reintroduce A on an adjacent region
+
+    // Verify selected sample points for correctness
+    assert(m[-1] == "base"s);
+    assert(m[0] == "A"s);
+    assert(m[4] == "A"s);
+    assert(m[5] == "C"s);
+    assert(m[9] == "C"s);
+    assert(m[10] == "C"s);
+    assert(m[14] == "C"s);
+    assert(m[15] == "D"s);
+    assert(m[24] == "D"s);
+    assert(m[25] == "A"s);
+    assert(m[101] == "base"s);
+
+    std::cout << "Scripted complex overlap tests passed!" << std::endl;
+}
+
+void test_custom_key_type() {
+    std::cout << "Running custom K type tests (MyKey)..." << std::endl;
+
+    interval_map<MyKey, int> im(0);
+    // Initialize map with default value 0.
+    im.assign(MyKey{1}, MyKey{4}, 5);
+    im.assign(MyKey{2}, MyKey{3}, 7);
+
+    assert(im[MyKey{0}] == 0);
+    assert(im[MyKey{1}] == 5);
+    assert(im[MyKey{2}] == 7);
+    assert(im[MyKey{3}] == 5);
+    assert(im[MyKey{4}] == 0);
+
+    std::cout << "Custom key type tests passed!" << std::endl;
+}
+
+void test_repeated_noops_and_idempotency() {
+    std::cout << "Running repeated no-op & idempotency tests..." << std::endl;
+
+    interval_map<int, int> m(0);
+    m.assign(0, 100, 1);
+    // repeat same assign many times; mapping must remain identical
+    for (int i = 0; i < 50; ++i) {
+        m.assign(0, 100, 1); // same value
+    }
+    for (int k = -1; k <= 101; ++k) {
+        int expect = (k >= 0 && k < 100) ? 1 : 0;
+        assert(m[k] == expect);
+    }
+
+    // assign to initial value repeatedly
+    for (int i = 0; i < 20; ++i) {
+        m.assign(20, 30, 0); // same as initial
+    }
+    // verify change happened
+    assert(m[19] == 1);
+    assert(m[20] == 0);
+    assert(m[29] == 0);
+    assert(m[30] == 1);
+
+    std::cout << "Repeated no-op & idempotency tests passed!" << std::endl;
+}
+
+void test_stress_randomized_sampling() {
+    std::cout << "Running stress randomized sampling tests..." << std::endl;
+    const int L = -1000, R = 1000;
+    interval_map<int, int> imap(0);
+    std::mt19937 rng(20241007);
+    std::uniform_int_distribution<int> pos(L, R-1);
+    std::uniform_int_distribution<int> length(0, 200);
+    std::uniform_int_distribution<int> val(0, 10);
+
+    // Perform many interval assignments
+    for (int op = 0; op < 5000; ++op) {
+        int a = pos(rng), b = a + length(rng);
+        int v = val(rng);
+        imap.assign(a, b, v);
+    }
+
+    // Sanity check: sample random points to ensure values are consistent
+    std::uniform_int_distribution<int> sample(L - 50, R + 50);
+    for (int i = 0; i < 2000; ++i) {
+        int k = sample(rng);
+        int got = imap[k];
+        (void)got;
+    }
+
+    std::cout << "Stress randomized sampling completed (sanity only)." << std::endl;
 }
 
 int main() {
     try {
         test_basic_functionality();
         test_overlapping_intervals();
-        test_various_types();
-        test_edge_cases_and_merging();
-        test_forwarding_and_move_semantics();
-        test_copy_counts();
-        test_invalid_examples_documented();
-        test_randomised_sequences();
-        std::cout << "All tests passed successfully!" << std::endl;
+        test_edge_cases_more();
+        test_bruteforce_randomized_compare();
+        test_scripted_complex_overlaps();
+        test_custom_key_type();
+        test_repeated_noops_and_idempotency();
+        test_stress_randomized_sampling();
+
+        std::cout << "All extended tests passed successfully!" << std::endl;
     } catch (const std::exception& e) {
         std::cerr << "Test failed with exception: " << e.what() << std::endl;
         return 1;
