@@ -5,3 +5,7 @@ project('interval-map', 'cpp',
 executable('interval-map',
            'main.cpp',
            install : true)
+
+executable('stress-test',
+           'stress_test.cpp',
+           install : true)
