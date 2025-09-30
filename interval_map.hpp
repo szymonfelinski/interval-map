@@ -23,13 +23,18 @@ public:
         // empty interval -> nothing to do
         if (!(keyBegin < keyEnd)) return;
 
-        // Find boundaries in current map
+        // helper: equality for K using only operator<
+        auto key_equal = [](K const& a, K const& b) -> bool {
+            return !(a < b) && !(b < a);
+        };
+
+        // locate boundaries
         auto itL = m_map.lower_bound(keyBegin); // first element with key >= keyBegin
         auto itR = m_map.lower_bound(keyEnd);   // first element with key >= keyEnd
 
-        // Value that applies at keyBegin *before* modification
+        // value applying at keyBegin *before* modification
         V oldValAtBegin;
-        if (itL != m_map.end() && itL->first == keyBegin) {
+        if (itL != m_map.end() && key_equal(itL->first, keyBegin)) {
             oldValAtBegin = itL->second;
         } else if (itL == m_map.begin()) {
             oldValAtBegin = m_valBegin;
@@ -37,9 +42,9 @@ public:
             oldValAtBegin = std::prev(itL)->second;
         }
 
-        // Value that applies at keyEnd *before* modification
+        // value applying at keyEnd *before* modification
         V oldValAtEnd;
-        bool hadBoundaryAtEnd = (itR != m_map.end() && itR->first == keyEnd);
+        bool hadBoundaryAtEnd = (itR != m_map.end() && key_equal(itR->first, keyEnd));
         if (hadBoundaryAtEnd) {
             oldValAtEnd = itR->second;
         } else if (itR == m_map.begin()) {
@@ -48,45 +53,36 @@ public:
             oldValAtEnd = std::prev(itR)->second;
         }
 
-        // Make a single owned copy/move of the new value for comparisons/insertions
+        // materialize the new value once (from forwarded arg)
         V newVal = std::forward<V_forward>(val);
 
-        // Erase all map entries with keys in [keyBegin, keyEnd)
-        // (those are exactly the elements with iterator in [itL, itR) in the original map)
+        // erase interior [itL, itR)
         m_map.erase(itL, itR);
 
-        // Insert boundary at keyBegin if the new value differs from the value that was before keyBegin
-        // (if they are equal, no explicit boundary is required)
+        // insert boundary at keyBegin if needed
         if (!(newVal == oldValAtBegin)) {
             m_map.emplace(keyBegin, newVal);
         }
 
-        // Insert boundary at keyEnd if the value after the interval (oldValAtEnd)
-        // differs from newVal AND there was not already a boundary at keyEnd.
-        // If there was already a boundary at keyEnd it still exists (we erased only up to itR),
-        // so nothing to do in that case.
+        // insert boundary at keyEnd if needed (and if there wasn't one already)
         if (!hadBoundaryAtEnd && !(newVal == oldValAtEnd)) {
             m_map.emplace(keyEnd, oldValAtEnd);
         }
 
-        // --- Cleanup to enforce canonical form ---
+        // --- cleanup to preserve canonical representation ---
 
-        // 1) If the first map entry equals m_valBegin then remove it (redundant).
+        // 1) If first entry equals m_valBegin, it's redundant -> remove it.
         if (!m_map.empty()) {
             auto itFirst = m_map.begin();
-            if (itFirst->second == m_valBegin) {
-                m_map.erase(itFirst);
-            }
+            if (itFirst->second == m_valBegin) m_map.erase(itFirst);
         }
 
-        // 2) Remove any adjacent duplicates that may have been created.
-        //    We only need to check the neighborhood around keyBegin and keyEnd.
-        //    (Full scan is correct but unnecessary; checking neighbors suffices.)
-        auto tidy_at = [&](const K& key) {
+        // 2) Remove possible adjacent duplicates near keyBegin and keyEnd.
+        auto tidy_at = [&](K const& key) {
             auto it = m_map.lower_bound(key);
             if (it == m_map.end()) return;
 
-            // If there's a previous element and it has the same value as `it`, erase `it`.
+            // If previous exists and has same value, drop current
             if (it != m_map.begin()) {
                 auto pit = std::prev(it);
                 if (pit->second == it->second) {
@@ -94,15 +90,14 @@ public:
                     return;
                 }
             } else {
-                // it is begin(); if its value equals m_valBegin then it would already have been erased above
-                // but check defensively:
+                // if begin() equals m_valBegin we already removed it above, but check defensively
                 if (it->second == m_valBegin) {
                     m_map.erase(it);
                     return;
                 }
             }
 
-            // Also check if `it` has a next and the same value — then remove the next.
+            // If next exists and has same value, drop next
             auto nit = std::next(it);
             if (nit != m_map.end() && nit->second == it->second) {
                 m_map.erase(nit);
