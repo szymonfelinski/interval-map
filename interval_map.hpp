@@ -17,75 +17,65 @@ public:
 
     // Assign value val to interval [keyBegin, keyEnd).
     template<typename V_forward>
-    void assign(K const& keyBegin, K const& keyEnd, V_forward&& val)
-        requires (std::is_same<std::remove_cvref_t<V_forward>, V>::value)
+	void assign( K const& keyBegin, K const& keyEnd, V_forward&& val )
+		requires (std::is_same<std::remove_cvref_t<V_forward>, V>::value)
     {
-        // do nothing for empty interval
-        if (!(keyBegin < keyEnd)) return;
+        if (!(keyBegin < keyEnd)) return; // interval is empty
 
-        // helper: equality for K using only operator<
         auto key_equal = [](K const& a, K const& b) -> bool {
             return !(a < b) && !(b < a);
         };
 
-        // find boundaries before making changes
-        auto itL = m_map.lower_bound(keyBegin); // first element with key >= keyBegin
-        auto itR = m_map.lower_bound(keyEnd);   // first element with key >= keyEnd
+        // Locate the first interval that might be affected by keyBegin.
+        auto itL = m_map.lower_bound(keyBegin);
 
-        // value just before keyBegin
-        V value_before;
-        if (itL == m_map.begin()) {
-            value_before = m_valBegin;
-        } else {
-            value_before = std::prev(itL)->second;
-        }
+        // Determine the value immediately before keyBegin.
+        V value_before = (itL == m_map.begin()) ? m_valBegin : std::prev(itL)->second;
 
-        // value at keyEnd (after the interval)
-        bool hadBoundaryAtEnd = (itR != m_map.end() && key_equal(itR->first, keyEnd));
-        V value_after;
-        if (hadBoundaryAtEnd) {
-            value_after = itR->second;
-        } else if (itR == m_map.begin()) {
-            value_after = m_valBegin;
-        } else {
-            value_after = std::prev(itR)->second;
-        }
+        // Find the boundary for keyEnd.
+        auto itR = itL;
+        while (itR != m_map.end() && itR->first < keyEnd) ++itR;
 
+        // Get the value just before keyEnd.
+        V value_after = (itR == m_map.begin()) ? m_valBegin : std::prev(itR)->second;
+
+        // Capture the new value to assign.
         V newVal = std::forward<V_forward>(val);
 
-        // remove entries inside [itL, itR)
+        // Erase entries in the range [keyBegin, keyEnd).
         m_map.erase(itL, itR);
 
-        // insert boundary at keyBegin if needed
-        if (!(newVal == value_before)) {
-            m_map.emplace(keyBegin, newVal);
-        }
+        // The insertion point is at keyEnd.
+        auto hint = m_map.lower_bound(keyEnd);
 
-        // insert boundary at keyEnd if needed
-        if (!(newVal == value_after)) {
-            if (!hadBoundaryAtEnd) m_map.emplace(keyEnd, value_after);
-        }
+        // Insert a boundary at keyBegin if it marks a change.
+        if (!(newVal == value_before))
+            m_map.emplace_hint(hint, keyBegin, std::move(newVal));
 
-        // remove first entry if it matches m_valBegin
+        // Insert a boundary at keyEnd if needed and the interval is not empty.
+        if (!(newVal == value_after) && !key_equal(keyBegin, keyEnd))
+            m_map.emplace_hint(hint, keyEnd, value_after);
+
+        // Clean up any neighboring intervals with duplicate values.
+        auto tidy = [&](const K& key) {
+            auto it = m_map.lower_bound(key);
+            if (it == m_map.end()) return;
+            if (it != m_map.begin()) {
+                auto pit = std::prev(it);
+                if (pit->second == it->second) m_map.erase(it);
+            }
+        };
+
+        tidy(keyBegin);
+        tidy(keyEnd);
+
+        // Remove the first entry if it duplicates the initial value.
         if (!m_map.empty()) {
             auto itFirst = m_map.begin();
             if (itFirst->second == m_valBegin) m_map.erase(itFirst);
         }
-
-        // remove adjacent duplicates
-        if (!m_map.empty()) {
-            auto prev = m_map.begin();
-            auto it = std::next(prev);
-            while (it != m_map.end()) {
-                if (it->second == prev->second) {
-                    it = m_map.erase(it);
-                } else {
-                    prev = it;
-                    ++it;
-                }
-            }
-        }
     }
+
 
     // look-up of the value associated with key
     V const& operator[](K const& key) const {
